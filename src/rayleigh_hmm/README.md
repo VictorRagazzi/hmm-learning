@@ -373,6 +373,29 @@ e ESP), todos os detectores, inclusive o Rayleigh, saem levemente conservadores 
 real: em todas as avaliações, Z médio entre 0,78 e 0,91 e 2,1–3,9% de p ≤ 0,05. Em ruído gaussiano simulado, a
 calibração é exata (testes).
 
+## SVM linear + transformações de dimensionalidade por janela (`explorar_svm_dim.py` e `explorar_separabilidade_dim.py`, exploratório)
+
+Pergunta: elevar o escalar 1D de Rayleigh para um espaço de maior (ou menor) dimensionalidade por janela (via Embedding RFF 64D, PCA linear ou Kernel PCA RBF 32D) e separar estímulo (30–70 dB, 81–95 Hz) de ESP com um SVM linear básico melhora a detecção ou o tempo em relação ao Rayleigh bruto?
+
+- **Setup (LOSO, 11 folds, canal FC sem rejeição):** a cada passo causal de janela $M \in \{5, 10, 15\}\text{ s}$, monta-se um vetor 14D (atrasos de ordem 3 de $\log(1+Z_{\text{acum}})$ e $\log(1+Z_{\text{bloco}})$, $\Delta\log(1+Z_{\text{acum}})$, média/máx/dp acumulados, PLV acumulado/local, alinhamento de fase bloco × acumulado anterior e $\log N$). Em cada fold, padronização, transformação, SVM linear (L2 + squared hinge, pesos balanceados) e grid search de protocolo ($M$, $C$, limiar e 144 regras, mínimo 30 s) são ajustados só nos 10 participantes de treino, com teto de FP lateral = FP do Rayleigh de referência no treino. Saídas em `results/rayleigh_hmm/exploratorio_svm_dim/` (`tabelas.md`, `resultados.json`, `separabilidade.md`, `separabilidade.json`).
+
+| Método (LOSO) | Detecção | FP lateral | FP ESP | Tempo médio / mediano (s) |
+|---|---:|---:|---:|---:|
+| SVM-Embedding (RFF 64D) | 235/440 (53,4%) | 50/528 (9,5%) | 3/88 (3,4%) | 186,2 / 165,0 |
+| SVM-PCA (linear, 95% var., 7D) | 234/440 (53,2%) | 44/528 (8,3%) | 3/88 (3,4%) | 173,3 / 147,5 |
+| SVM-KernelPCA (RBF 32D) | 237/440 (53,9%) | 44/528 (8,3%) | 2/88 (2,3%) | 188,0 / 165,0 |
+| SVM-Janelado (14D direto) | 234/440 (53,2%) | 41/528 (7,8%) | 2/88 (2,3%) | 180,6 / 165,0 |
+| Rayleigh otimizado (M ∈ {5, 10, 15}) | 243/440 (55,2%) | 48/528 (9,1%) | 4/88 (4,5%) | 129,2 / 90,0 |
+| Rayleigh α=0,05, 3 consecutivas (referência) | 246/440 (55,9%) | 45/528 (8,5%) | 3/88 (3,4%) | 132,9 / 95,0 |
+
+Nenhum método SVM supera o Rayleigh de referência em detecção (McNemar p = 0,088 a 0,24) e todos são mais lentos (+24 a +33 s nos pares comuns, Wilcoxon p ≤ 1e−18). Na análise de separabilidade geométrica (`explorar_separabilidade_dim.py`, janela M = 10 s, fora da amostra), a AUC por centróide sobe de 0,729 (Rayleigh 1D) para 0,792 (Janelado 14D) e satura em 0,795 (Kernel PCA 32–64D; kNN k=15 chega a 0,789 em Kernel PCA 16D). Porém, parte desse ganho reflete um **viés de duração** introduzido pela feature `log(N)`: gravações de 30–40 dB duram 480 s (gerando mais detecções e mais FP lateral de 15–24%), enquanto 70 dB dura 60 s (derrubando a detecção do SVM para 21–23% contra 38,6% do Rayleigh).
+
+**Espaços invariantes à duração $N$ com Centróide (k-means) e kNN (`explorar_espacos_knn_kmeans.py`, LOSO, M = 10 s):** removendo `log(N)`, `PLV_acum` e `max_acum`, testaram-se 5 espaços (`Rayleigh-1D`, `FC-sem-logN` 8D, `Espectro-FC` 16D com Rayleigh + MSC + F espectral na banda de ruído 70–79/98–107 Hz, `MultiCanal-16` 47D nos 16 eletrodos e `MultiCanal+Espectro` 60D) com projeção direta, PCA e Kernel PCA. Sem o viés de duração, a AUC em 70 dB não cai mais (sobe de 0,733 para 0,749 em `MultiCanal+Espectro [PCA]`), e a AUC kNN fora da amostra sobe de 0,707 (`Rayleigh-1D`) para 0,763 (`Espectro-FC [Direto]`). Na detecção sequencial (LOSO), `MultiCanal-16 [Direto] + kNN` (47D) sofre com a maldição da dimensionalidade (37,7%), mas `MultiCanal+Espectro [PCA] + kNN` atinge **247/440 (56,1%)**, FP lateral **42/528 (8,0%)**, FP ESP 4/88 (4,5%), tempo **132,3 / 90,0 s** (McNemar 28–27, p = 1,0) e `MultiCanal+Espectro [KernelPCA] + kNN` atinge **249/440 (56,6%)**, FP lateral 46/528 (8,7%), FP ESP 6/88 (6,8%), tempo 139,4 / 100,0 s (McNemar 29–26, p = 0,79) — empatando estatisticamente com o Rayleigh de referência (55,9% / 8,5% / 3,4%, 132,9 / 95,0 s), porém detectando ~28–29 alvos distintos. Saídas em `results/rayleigh_hmm/exploratorio_espacos_knn/{tabelas.md,resultados.json}`.
+
+**Fasores crus da janela (`explorar_fasores_dim.py`, LOSO):** entrada composta apenas pelos $M$ fasores unitários $(\cos\theta, \sin\theta)$ da janela no canal FC ($2M$ dimensões, sem features extras), buscando $M \in \{5, 10, 15, 20\}$, PCA ($d \in \{2,4,8\}$), Embedding RFF ($d \in \{32,64,128\}$) e KernelPCA RBF ($d \in \{4,16,32,64\}$) com k-means, kNN ($k=15$) e SVM linear ($C=1$). Em todas as 9 combinações a detecção ficou entre **9,5% e 17,7%** (FP lateral 8,7%–12,9%), muito abaixo do Rayleigh de referência (55,9%, FP lateral 8,5%): os fasores crus dependem da fase absoluta (que muda entre participantes e frequências) e não acumulam evidência entre janelas. Saídas em `results/rayleigh_hmm/exploratorio_fasores_dim/{tabelas.md,resultados.json}`.
+
+**Visão macro por frequência (`explorar_macro_frequencia.py`, exploratório):** 1056 pontos (440 alvos 30–70 dB, 88 ESP, 528 laterais) no canal FC, descritos por 5 características macro (`rayleigh_z`, `entropia_fase`, `autocorr_fase`, `razao_energia`, `cv_amplitude`). Isoladamente, `rayleigh_z` domina a separação (AUC 0,852 vs ESP e 0,864 vs Lateral), seguido por `razao_energia` (0,675 vs ESP; 0,547 vs Lateral), `autocorr_fase` (0,590 vs ESP; 0,644 vs Lateral), `entropia_fase` (0,593 vs ESP; 0,609 invertida vs Lateral) e `cv_amplitude` (0,574 vs ESP; 0,518 vs Lateral). Na PCA 2D (56,9% da variância), PC1 concentra as 3 medidas de fase e PC2 concentra amplitude/energia; os pontos de estímulo formam uma cauda contínua saindo da nuvem de ruído (ESP/Lateral), sem clusters disjuntos. Saídas em `results/rayleigh_hmm/exploratorio_macro/{tabelas.md,resultados.json,pca_kpca_2d.png}`.
+
 ## Resultado in-sample de `experimento.py` (sinal FC, sem rejeição, teto de FP = FP da referência)
 
 **Calibração real do Presente: avaliação in-sample com vazamento direto; não é o

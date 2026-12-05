@@ -43,6 +43,14 @@ metodológica.
 Depois de rodar, confira `git diff --stat results/rayleigh_hmm/` e o braço
 `HMM-REAL` em `results/rayleigh_hmm/exploratorio_loso_fc/tabelas.md`.
 
+## Escopo e decisões
+
+- Faça estritamente o que foi pedido, sem adicionar features, métricas,
+  comparações ou etapas extras por conta própria.
+- Se algum detalhe metodológico ou parâmetro não estiver definido, pergunte
+  antes de implementar ou rodar.
+- Explique claramente o que vai entrar no modelo antes de executar.
+
 ## Estilo
 
 Poucas funções claras, configuração no topo do arquivo, fluxo explícito.
